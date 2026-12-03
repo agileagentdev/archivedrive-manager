@@ -71,16 +71,16 @@ jobs:
           try {
             $p=Start-Process -FilePath $rclone -ArgumentList @('mount','combined:',$letter,'--read-only','--vfs-cache-mode','full','--cache-dir',('"{0}\cache"' -f $qa),'--config',('"{0}"' -f $config),'--rc','--rc-addr',"127.0.0.1:$port") -PassThru -RedirectStandardError "$qa/mount.log"
             $deadline=(Get-Date).AddSeconds(60)
-            while (!(Test-Path (Join-Path $mount 'item-a'))) { if ($p.HasExited -or (Get-Date) -gt $deadline) { throw 'Mount not ready' }; Start-Sleep -Seconds 1 }
+            while (![IO.Directory]::Exists([IO.Path]::Combine($mount,'item-a'))) { if ($p.HasExited -or (Get-Date) -gt $deadline) { if (Test-Path "$qa/mount.log") { Get-Content "$qa/mount.log" -Tail 30 }; throw 'Mount not ready' }; Start-Sleep -Seconds 1 }
             foreach($name in @('item-a','item-b')) {
-              if ((Get-FileHash (Join-Path $mount "$name/original.txt")).Hash -ne (Get-FileHash (Join-Path $qa "$name/original.txt")).Hash) { throw 'Fixture hash mismatch' }
+              if ((Get-FileHash ([IO.Path]::Combine($mount,"$name/original.txt"))).Hash -ne (Get-FileHash (Join-Path $qa "$name/original.txt")).Hash) { throw 'Fixture hash mismatch' }
             }
             Write-Host 'ADM-065: two fixture upstreams visible via one Windows drive; hash match'
             $created=$false
-            try { New-Item -ItemType Directory -Path (Join-Path $mount 'new-item') -ErrorAction Stop | Out-Null; $created=$true } catch {}
+            try { New-Item -ItemType Directory -Path ([IO.Path]::Combine($mount,'new-item')) -ErrorAction Stop | Out-Null; $created=$true } catch {}
             if ($created) { throw 'Read-only root unexpectedly writable' }
             Write-Host 'ADM-066: direct root mkdir rejected as designed (not implemented)'
-            $h=[IO.File]::Open((Join-Path $mount 'item-a/original.txt'),[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::ReadWrite)
+            $h=[IO.File]::Open(([IO.Path]::Combine($mount,'item-a/original.txt')),[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::ReadWrite)
             [void]$h.ReadByte()
             $busy=Invoke-RestMethod -Method Post -Uri $rc -Headers $headers -TimeoutSec 10
             if ($null -eq $busy.inUse -or $null -eq $busy.diskCache) { throw 'VFS statistics unavailable' }
