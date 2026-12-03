@@ -1,0 +1,109 @@
+name: Windows Combine integration (disposable fixtures)
+on:
+  push:
+    paths:
+      - '.github/workflows/combine-integration.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows-combine:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Verify and install official components in disposable runner
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $qa=Join-Path $env:RUNNER_TEMP ('adm-combine-'+[guid]::NewGuid())
+          New-Item -ItemType Directory $qa | Out-Null
+          "ADM_QA=$qa" >> $env:GITHUB_ENV
+          $version='v1.74.3'
+          $name="rclone-$version-windows-amd64.zip"
+          $base="https://downloads.rclone.org/$version"
+          Invoke-WebRequest "$base/$name" -OutFile "$qa/rclone.zip"
+          $sums=(Invoke-WebRequest "$base/SHA256SUMS").Content
+          $line=($sums -split '\r?\n' | Where-Object { $_ -match "^[a-fA-F0-9]{64}\s+\*?$([regex]::Escape($name))$" })
+          if (@($line).Count -ne 1) { throw 'Rclone checksum unavailable' }
+          if ((Get-FileHash "$qa/rclone.zip").Hash -ne ($line -split '\s+')[0]) { throw 'Rclone checksum mismatch' }
+          Expand-Archive "$qa/rclone.zip" "$qa/rclone"
+          $exe=Get-ChildItem "$qa/rclone" -Filter rclone.exe -Recurse | Select-Object -First 1
+          if (!$exe) { throw 'Rclone executable absent' }
+          "ADM_RCLONE=$($exe.FullName)" >> $env:GITHUB_ENV
+          & $exe.FullName version
+          $msi="$qa/winfsp.msi"
+          Invoke-WebRequest 'https://github.com/winfsp/winfsp/releases/download/v2.2/winfsp-2.2.26323.msi' -OutFile $msi
+          if ((Get-FileHash $msi).Hash -ne '36CE01F9EEDBBE6842B7FB4BEDC79D7D4F71983E8ACEB6877B46A07B331C7E19') { throw 'WinFsp checksum mismatch' }
+          if ((Get-AuthenticodeSignature $msi).Status -ne 'Valid') { throw 'WinFsp signature invalid' }
+          $p=Start-Process msiexec.exe -ArgumentList @('/i',('"{0}"' -f $msi),'/qn','/norestart') -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "MSI exit $($p.ExitCode)" }
+      - name: Mount two local fixtures, read bytes and sample handles
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $qa=$env:ADM_QA
+          $rclone=$env:ADM_RCLONE
+          $a=Join-Path $qa 'item-a'
+          $b=Join-Path $qa 'item-b'
+          New-Item -ItemType Directory $a,$b | Out-Null
+          Set-Content -NoNewline -Path "$a/original.txt" -Value 'alpha'
+          Set-Content -NoNewline -Path "$b/original.txt" -Value 'beta'
+          $config="$qa/test.conf"
+          @('[combined]','type = combine',('upstreams = "item-a={0}" "item-b={1}"' -f $a,$b)) | Set-Content -Encoding utf8 $config
+          $drive=@('R','S','T','U','V','W','X','Y','Z') | Where-Object { !(Get-PSDrive -Name $_ -ErrorAction SilentlyContinue) -and !(Test-Path "$($_):\") } | Select-Object -First 1
+          if (!$drive) { throw 'No unused drive' }
+          $letter="$($drive):"
+          $mount="$letter\"
+          $listener=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
+          $listener.Start(); $port=$listener.LocalEndpoint.Port; $listener.Stop()
+          $pass=[guid]::NewGuid().ToString('N')
+          $env:RCLONE_RC_USER='qa'
+          $env:RCLONE_RC_PASS=$pass
+          $headers=@{Authorization=('Basic '+[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("qa:$pass")))}
+          $rc="http://127.0.0.1:$port/vfs/stats"
+          $p=$null; $h=$null
+          try {
+            $p=Start-Process -FilePath $rclone -ArgumentList @('mount','combined:',$letter,'--read-only','--vfs-cache-mode','full','--cache-dir',('"{0}\cache"' -f $qa),'--config',('"{0}"' -f $config),'--rc','--rc-addr',"127.0.0.1:$port") -PassThru -RedirectStandardError "$qa/mount.log"
+            $deadline=(Get-Date).AddSeconds(60)
+            while (!(Test-Path (Join-Path $mount 'item-a'))) { if ($p.HasExited -or (Get-Date) -gt $deadline) { throw 'Mount not ready' }; Start-Sleep -Seconds 1 }
+            foreach($name in @('item-a','item-b')) {
+              if ((Get-FileHash (Join-Path $mount "$name/original.txt")).Hash -ne (Get-FileHash (Join-Path $qa "$name/original.txt")).Hash) { throw 'Fixture hash mismatch' }
+            }
+            Write-Host 'ADM-065: two fixture upstreams visible via one Windows drive; hash match'
+            $created=$false
+            try { New-Item -ItemType Directory -Path (Join-Path $mount 'new-item') -ErrorAction Stop | Out-Null; $created=$true } catch {}
+            if ($created) { throw 'Read-only root unexpectedly writable' }
+            Write-Host 'ADM-066: direct root mkdir rejected as designed (not implemented)'
+            $h=[IO.File]::Open((Join-Path $mount 'item-a/original.txt'),[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::ReadWrite)
+            [void]$h.ReadByte()
+            $busy=Invoke-RestMethod -Method Post -Uri $rc -Headers $headers -TimeoutSec 10
+            if ($null -eq $busy.inUse -or $null -eq $busy.diskCache) { throw 'VFS statistics unavailable' }
+            Write-Host "ADM-067: open-file VFS inUse=$($busy.inUse)"
+            $h.Dispose();$h=$null
+            Start-Sleep -Seconds 6
+            $after=Invoke-RestMethod -Method Post -Uri $rc -Headers $headers -TimeoutSec 10
+            Write-Host "ADM-067: post-close sample inUse=$($after.inUse); not a guarantee of zero OS handles"
+          } finally {
+            if ($h) {$h.Dispose()}
+            if ($p -and !$p.HasExited) { Stop-Process -Id $p.Id -Force; $p.WaitForExit() }
+            Remove-Item Env:RCLONE_RC_USER,Env:RCLONE_RC_PASS -ErrorAction SilentlyContinue
+          }
+      - name: Public Archive metadata filter (read-only CLI)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $rclone=$env:ADM_RCLONE
+          $config=Join-Path $env:ADM_QA 'public.conf'
+          @('[public_archive]','type = internetarchive') | Set-Content -Encoding utf8 $config
+          $item='000477_202005'
+          $all=& $rclone lsjson "public_archive:$item" --recursive --files-only --metadata --config $config --retries 1 --low-level-retries 1 --contimeout 10s --timeout 20s
+          if ($LASTEXITCODE -ne 0) { throw 'Public anonymous Rclone listing failed; authenticated account test required' }
+          $filtered=& $rclone lsjson "public_archive:$item" --recursive --files-only --metadata --metadata-include 'source=original' --config $config --retries 1 --low-level-retries 1 --contimeout 10s --timeout 20s
+          if ($LASTEXITCODE -ne 0) { throw 'Metadata filtering failed' }
+          $allRows=@(($all -join [Environment]::NewLine) | ConvertFrom-Json)
+          $rows=@(($filtered -join [Environment]::NewLine) | ConvertFrom-Json)
+          $expected=@($allRows | Where-Object { $_.Metadata.source -eq 'original' } | ForEach-Object {$_.Path} | Sort-Object)
+          $actual=@($rows | ForEach-Object {$_.Path} | Sort-Object)
+          if (!$expected.Count -or $allRows.Count -le $expected.Count) { throw 'Fixture did not contain both original and non-original files' }
+          if (Compare-Object $expected $actual) { throw 'Metadata filter mismatch' }
+          Write-Host "ADM-068: CLI original filter matched $($actual.Count) expected paths; Explorer UI not tested"
