@@ -11,7 +11,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
-      - name: Verify and install official components in disposable runner
+      - name: Verify official Rclone in disposable runner
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
@@ -29,12 +29,20 @@ jobs:
           if (!$exe) { throw 'Rclone executable absent' }
           "ADM_RCLONE=$($exe.FullName)" >> $env:GITHUB_ENV
           & $exe.FullName version
+      - name: Verify and install WinFsp (runner only)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $qa=$env:ADM_QA
           $msi="$qa/winfsp.msi"
           Invoke-WebRequest 'https://github.com/winfsp/winfsp/releases/download/v2.2/winfsp-2.2.26323.msi' -OutFile $msi
           if ((Get-FileHash $msi).Hash -ne '36CE01F9EEDBBE6842B7FB4BEDC79D7D4F71983E8ACEB6877B46A07B331C7E19') { throw 'WinFsp checksum mismatch' }
           if ((Get-AuthenticodeSignature $msi).Status -ne 'Valid') { throw 'WinFsp signature invalid' }
-          $p=Start-Process msiexec.exe -ArgumentList @('/i',('"{0}"' -f $msi),'/qn','/norestart') -Wait -PassThru
-          if ($p.ExitCode -ne 0) { throw "MSI exit $($p.ExitCode)" }
+          $msi=(Resolve-Path $msi).Path
+          $log=Join-Path $qa 'winfsp-msi.log'
+          Unblock-File -LiteralPath $msi
+          $p=Start-Process -FilePath "$env:WINDIR\System32\msiexec.exe" -ArgumentList ('/i "{0}" /qn /norestart /L*v "{1}"' -f $msi,$log) -Wait -PassThru
+          if ($p.ExitCode -ne 0) { if (Test-Path $log) { Get-Content $log -Tail 50 }; throw "MSI exit $($p.ExitCode)" }
       - name: Mount two local fixtures, read bytes and sample handles
         shell: pwsh
         run: |
@@ -86,6 +94,28 @@ jobs:
             if ($p -and !$p.HasExited) { Stop-Process -Id $p.Id -Force; $p.WaitForExit() }
             Remove-Item Env:RCLONE_RC_USER,Env:RCLONE_RC_PASS -ErrorAction SilentlyContinue
           }
+  windows-filter:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Verify official Rclone in disposable runner
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $qa=Join-Path $env:RUNNER_TEMP ('adm-combine-'+[guid]::NewGuid())
+          New-Item -ItemType Directory $qa | Out-Null
+          "ADM_QA=$qa" >> $env:GITHUB_ENV
+          $version='v1.74.3'
+          $name="rclone-$version-windows-amd64.zip"
+          $base="https://downloads.rclone.org/$version"
+          Invoke-WebRequest "$base/$name" -OutFile "$qa/rclone.zip"
+          # Pinned from the official v1.74.3 SHA256SUMS file.
+          if ((Get-FileHash "$qa/rclone.zip").Hash -ne 'ECB0ED9006E0D1A693757007716A11DAB6C2CDE6DAC3F2FD87DA962EAA73D11D') { throw 'Rclone checksum mismatch' }
+          Expand-Archive "$qa/rclone.zip" "$qa/rclone"
+          $exe=Get-ChildItem "$qa/rclone" -Filter rclone.exe -Recurse | Select-Object -First 1
+          if (!$exe) { throw 'Rclone executable absent' }
+          "ADM_RCLONE=$($exe.FullName)" >> $env:GITHUB_ENV
+          & $exe.FullName version
       - name: Public Archive metadata filter (read-only CLI)
         shell: pwsh
         run: |
