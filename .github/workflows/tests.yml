@@ -1,0 +1,63 @@
+name: Source tests
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - run: node tests/run.mjs
+      - run: node tests/run-round2.mjs
+      - run: node tests/run-round3.mjs
+  windows-source:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - run: node tests/run-round3.mjs
+      - name: Validate PowerShell build and tray scripts without executing them
+        shell: pwsh
+        run: |
+          foreach ($p in @('scripts/build.ps1','scripts/tray-prototype.ps1')) {
+            $tokens=$null; $errors=$null
+            [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $p),[ref]$tokens,[ref]$errors)
+            if ($errors.Count) { throw ($errors | Out-String) }
+          }
+  windows-core-preview:
+    runs-on: windows-latest
+    needs: [linux, windows-source]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.9.8
+      - name: Compile experimental core only
+        shell: pwsh
+        run: |
+          deno --version
+          New-Item -ItemType Directory -Force dist | Out-Null
+          deno compile --allow-read --allow-write --allow-env --allow-run --allow-net=127.0.0.1:8787 --allow-sys --target x86_64-pc-windows-msvc --output dist/ArchiveDriveManager-CorePreview.exe src/main.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Compile failed' }
+      - name: Smoke test on disposable data
+        shell: pwsh
+        run: |
+          $exe = Resolve-Path dist/ArchiveDriveManager-CorePreview.exe
+          $root = Join-Path $env:RUNNER_TEMP ('adm-' + [guid]::NewGuid().ToString())
+          & $exe
+          if ($LASTEXITCODE -ne 0) { throw 'Help failed' }
+          & $exe recover $root
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path (Join-Path $root 'state.sqlite'))) { throw 'Recovery smoke test failed' }
+          & $exe inspect-lock $root
+          if ($LASTEXITCODE -ne 0) { throw 'Lock check failed' }
+          Get-FileHash $exe -Algorithm SHA256 | Format-List
+      - name: Record checksum (no public binary release until license review)
+        shell: pwsh
+        run: |
+          (Get-FileHash dist/ArchiveDriveManager-CorePreview.exe -Algorithm SHA256).Hash.ToLower() | Set-Content dist/SHA256.txt
+          Get-Item dist/ArchiveDriveManager-CorePreview.exe | Select-Object Name,Length

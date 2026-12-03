@@ -1,0 +1,15 @@
+Worker 1 PID 1120 exit=0
+ADM-030 PASS authenticated localhost dashboard endpoint
+ADM-031 PARTIAL Linux process termination passed; Windows pending
+Worker 2 PID 1121 exit=0
+ADM-032 PARTIAL actual loopback TCP disconnect passed; Internet Archive/WAN pending
+ADM-033 PASS verified copy to new root; original retained; physical Windows migration pending
+Worker 3 PID 1122 exit=0
+ADM-034 PARTIAL verified full snapshot and same-volume refusal; actual second disk pending
+ADM-035 PARTIAL non-Windows guard passed; DPAPI not exercised
+Worker 4 PID 1123 exit=0
+ADM-036 PARTIAL validated read-only mount arguments; real binaries/driver pending
+ADM-037 PARTIAL drive validation passed; Windows startup/mount pending
+Worker 5 PID 1125 exit=0
+ADM-038 PASS five simultaneous async slots, ten durable retry entries
+ADM-039 PARTIAL asset verification passed; Deno compilation and official EXE pending

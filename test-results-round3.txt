@@ -1,0 +1,15 @@
+Worker 1 PID 1921 exit=0
+ADM-040 PASS reserved identifiers, case collisions, flag validation and corrupt payload refusal
+ADM-041 PARTIAL stale-lock detection tested; automatic reclamation intentionally not enabled
+Worker 2 PID 1922 exit=0
+ADM-042 PARTIAL asset checksum and missing-asset rejection; official rclone.exe absent
+ADM-043 BLOCKED signature gate present; signed MSI, Windows driver activation and real mount not exercised
+Worker 3 PID 1923 exit=0
+ADM-044 PARTIAL ASCII-safe DPAPI transport and load helper added; Windows roundtrip pending
+ADM-045 PARTIAL multi-account read-only plan tested; automatic Windows mounting not connected
+Worker 4 PID 1924 exit=0
+ADM-046 PARTIAL Windows Forms tray prototype authored; no UI runtime test
+ADM-047 PASS authenticated status reflects queued/verified bytes on refresh; no per-byte live transfer telemetry
+Worker 5 PID 1925 exit=0
+ADM-048 BLOCKED Deno available=false; missing release assets: rclone.exe, winfsp.msi, manifest.json, THIRD-PARTY-NOTICES.txt
+ADM-049 PARTIAL Windows source CI configured locally; GitHub run and binary build pending

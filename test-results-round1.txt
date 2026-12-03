@@ -1,0 +1,25 @@
+Worker 1 | PID 1043 | exit 0
+ADM-020 PASS
+ADM-021 PASS
+{"worker":1,"pid":1043,"results":[{"id":"ADM-020","result":"PASS"},{"id":"ADM-021","result":"PASS"}]}
+
+Worker 2 | PID 1044 | exit 0
+ADM-022 PASS
+ADM-023 PASS
+{"worker":2,"pid":1044,"results":[{"id":"ADM-022","result":"PASS"},{"id":"ADM-023","result":"PASS"}]}
+
+Worker 3 | PID 1045 | exit 0
+ADM-024 PASS
+ADM-025 PASS
+{"worker":3,"pid":1045,"results":[{"id":"ADM-024","result":"PASS"},{"id":"ADM-025","result":"PASS"}]}
+
+Worker 4 | PID 1046 | exit 0
+ADM-026 PASS
+ADM-027 PASS
+{"worker":4,"pid":1046,"results":[{"id":"ADM-026","result":"PASS"},{"id":"ADM-027","result":"PASS"}]}
+
+Worker 5 | PID 1052 | exit 0
+ADM-028 PASS
+ADM-029 PASS
+{"worker":5,"pid":1052,"results":[{"id":"ADM-028","result":"PASS"},{"id":"ADM-029","result":"PASS"}]}
+

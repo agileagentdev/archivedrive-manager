@@ -1,0 +1,11 @@
+assets/*.exe
+assets/*.msi
+assets/manifest.json
+dist/
+*.sqlite*
+*.dpapi
+*.conf
+.env*
+controller.lock
+node_modules/
+ArchiveDriveData/
