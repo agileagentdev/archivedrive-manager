@@ -22,10 +22,8 @@ jobs:
           $name="rclone-$version-windows-amd64.zip"
           $base="https://downloads.rclone.org/$version"
           Invoke-WebRequest "$base/$name" -OutFile "$qa/rclone.zip"
-          $sums=(Invoke-WebRequest "$base/SHA256SUMS").Content
-          $line=($sums -split '\r?\n' | Where-Object { $_ -match "^[a-fA-F0-9]{64}\s+\*?$([regex]::Escape($name))$" })
-          if (@($line).Count -ne 1) { throw 'Rclone checksum unavailable' }
-          if ((Get-FileHash "$qa/rclone.zip").Hash -ne ($line -split '\s+')[0]) { throw 'Rclone checksum mismatch' }
+          # Pinned from the official v1.74.3 SHA256SUMS file.
+          if ((Get-FileHash "$qa/rclone.zip").Hash -ne 'ECB0ED9006E0D1A693757007716A11DAB6C2CDE6DAC3F2FD87DA962EAA73D11D') { throw 'Rclone checksum mismatch' }
           Expand-Archive "$qa/rclone.zip" "$qa/rclone"
           $exe=Get-ChildItem "$qa/rclone" -Filter rclone.exe -Recurse | Select-Object -First 1
           if (!$exe) { throw 'Rclone executable absent' }
